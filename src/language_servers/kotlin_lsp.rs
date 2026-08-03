@@ -43,28 +43,21 @@ impl KotlinLSP {
     }
 }
 
-fn extract_version_from_markdown(contents: &str) -> Option<String> {
-    contents
-        .lines()
-        .find_map(|line| line.strip_prefix("### v"))
-        .map(|version| version.to_string())
-}
-
-/// Return URL to the kotlin-lsp package on TeamCity servers
+/// Return the latest kotlin-lsp version, as published via GitHub Releases.
 fn get_version() -> Result<String> {
-    let url = "https://raw.githubusercontent.com/Kotlin/kotlin-lsp/refs/heads/main/RELEASES.md"
-        .to_string();
-    let result = zed::http_client::fetch(&zed::http_client::HttpRequest {
-        method: zed::http_client::HttpMethod::Get,
-        url,
-        headers: vec![],
-        body: None,
-        redirect_policy: zed::http_client::RedirectPolicy::NoFollow,
-    })?;
-    let body =
-        String::from_utf8(result.body).map_err(|_| "Failed to fetch RELEASES.md".to_owned())?;
-    extract_version_from_markdown(&body)
-        .ok_or_else(|| "Failed to extract version from RELEASES.md".into())
+    let release = zed::latest_github_release(
+        "Kotlin/kotlin-lsp",
+        zed::GithubReleaseOptions {
+            require_assets: false,
+            pre_release: false,
+        },
+    )?;
+
+    Ok(release
+        .version
+        .strip_prefix('v')
+        .map(|version| version.to_string())
+        .unwrap_or(release.version))
 }
 
 fn download_from_teamcity(version: String) -> Result<String> {
