@@ -53,11 +53,11 @@ fn get_version() -> Result<String> {
         },
     )?;
 
-    Ok(release
-        .version
-        .strip_prefix('v')
-        .map(|version| version.to_string())
-        .unwrap_or(release.version))
+    // `release.version` is the raw tag name, and releases here are tagged
+    // `kotlin-lsp/v262.9593.0` — the bare `v262.9593.0` is only the release title.
+    let tag = &release.version;
+    let version = tag.rsplit('/').next().unwrap_or(tag);
+    Ok(version.strip_prefix('v').unwrap_or(version).to_string())
 }
 
 fn download_from_teamcity(version: String) -> Result<String> {
