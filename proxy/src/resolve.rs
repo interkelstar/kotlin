@@ -201,13 +201,19 @@ mod tests {
 
     #[test]
     fn strips_file_scheme() {
-        assert_eq!(uri_to_path("file:///opt/jdk/lib/src.zip"), "/opt/jdk/lib/src.zip");
+        assert_eq!(
+            uri_to_path("file:///opt/jdk/lib/src.zip"),
+            "/opt/jdk/lib/src.zip"
+        );
     }
 
     #[test]
     fn strips_jar_scheme() {
         // kotlin-lsp's actual scheme for archive locations, confirmed via live probing.
-        assert_eq!(uri_to_path("jar:///opt/jdk/lib/src.zip"), "/opt/jdk/lib/src.zip");
+        assert_eq!(
+            uri_to_path("jar:///opt/jdk/lib/src.zip"),
+            "/opt/jdk/lib/src.zip"
+        );
     }
 
     #[test]
