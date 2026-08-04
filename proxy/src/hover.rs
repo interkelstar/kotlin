@@ -21,9 +21,9 @@ pub fn rewrite_hover_links(msg: &mut Value) -> bool {
     let mut changed = false;
     let mut visit = |value: &mut Value| {
         if let Some(text) = value.as_str() {
-            let stripped = strip_dead_links(text);
-            if stripped != text {
-                *value = Value::String(stripped);
+            let rewritten = crate::javadoc::render_javadoc_fences(&strip_dead_links(text));
+            if rewritten != text {
+                *value = Value::String(rewritten);
                 changed = true;
             }
         }

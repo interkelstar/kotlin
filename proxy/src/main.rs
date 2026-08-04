@@ -14,6 +14,7 @@
 #[macro_use]
 mod log;
 mod hover;
+mod javadoc;
 mod lsp;
 mod platform;
 mod resolve;
