@@ -13,16 +13,18 @@
 
 #[macro_use]
 mod log;
+mod hover;
 mod lsp;
 mod platform;
 mod resolve;
 
+use hover::rewrite_hover_links;
 use lsp::{parse_lsp_content, raw_has_id, write_raw, write_to_stdout, LspReader};
 use platform::spawn_parent_monitor;
 use resolve::rewrite_archive_locations;
 use serde_json::Value;
 use std::{
-    collections::HashSet,
+    collections::HashMap,
     env,
     io::{self, BufReader, Write},
     process::{self, Command, Stdio},
@@ -63,8 +65,8 @@ fn main() {
     let child_stdout = child.stdout.take().unwrap();
     let alive = Arc::new(AtomicBool::new(true));
 
-    // Request ids whose responses may carry archive (`jar!/`) location URIs.
-    let tracked: Arc<Mutex<HashSet<Value>>> = Arc::new(Mutex::new(HashSet::new()));
+    // Request ids whose responses need rewriting, and which kind of rewrite.
+    let tracked: Arc<Mutex<HashMap<Value, Rewrite>>> = Arc::new(Mutex::new(HashMap::new()));
 
     // --- Thread 1: Zed stdin -> kotlin-lsp stdin (record definition-family ids) ---
     let stdin_writer = Arc::clone(&child_stdin);
@@ -79,9 +81,9 @@ fn main() {
                     // Only requests carry an `id`; skip parsing high-volume notifications.
                     if raw_has_id(&raw) {
                         if let Some(msg) = parse_lsp_content(&raw) {
-                            if is_location_request(&msg) {
+                            if let Some(rewrite) = rewrite_for_request(&msg) {
                                 if let Some(id) = msg.get("id").cloned() {
-                                    tracked_in.lock().unwrap().insert(id);
+                                    tracked_in.lock().unwrap().insert(id, rewrite);
                                 }
                             }
                         }
@@ -116,12 +118,16 @@ fn main() {
                         continue;
                     };
 
-                    let is_tracked = msg
+                    let rewrite = msg
                         .get("id")
-                        .map(|id| tracked_out.lock().unwrap().remove(id))
-                        .unwrap_or(false);
+                        .and_then(|id| tracked_out.lock().unwrap().remove(id));
 
-                    if is_tracked && rewrite_archive_locations(&mut msg) {
+                    let rewritten = match rewrite {
+                        Some(Rewrite::Locations) => rewrite_archive_locations(&mut msg),
+                        Some(Rewrite::HoverLinks) => rewrite_hover_links(&mut msg),
+                        None => false,
+                    };
+                    if rewritten {
                         write_to_stdout(&msg);
                     } else {
                         write_raw(&mut io::stdout().lock(), &raw);
@@ -141,15 +147,22 @@ fn main() {
     alive.store(false, Ordering::Relaxed);
 }
 
-fn is_location_request(msg: &Value) -> bool {
-    matches!(
-        msg.get("method").and_then(|m| m.as_str()),
-        Some(
-            "textDocument/definition"
-                | "textDocument/typeDefinition"
-                | "textDocument/implementation"
-                | "textDocument/declaration"
-                | "textDocument/references"
-        )
-    )
+#[derive(Clone, Copy)]
+enum Rewrite {
+    /// Definition-family responses: archive URIs become extracted temp files.
+    Locations,
+    /// Hover responses: dead `file://` links in KDoc markdown lose their targets.
+    HoverLinks,
+}
+
+fn rewrite_for_request(msg: &Value) -> Option<Rewrite> {
+    match msg.get("method").and_then(|m| m.as_str())? {
+        "textDocument/definition"
+        | "textDocument/typeDefinition"
+        | "textDocument/implementation"
+        | "textDocument/declaration"
+        | "textDocument/references" => Some(Rewrite::Locations),
+        "textDocument/hover" => Some(Rewrite::HoverLinks),
+        _ => None,
+    }
 }
